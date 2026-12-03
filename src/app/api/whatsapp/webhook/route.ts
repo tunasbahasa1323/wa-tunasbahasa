@@ -14,8 +14,9 @@ export async function POST(request: Request) {
   if (!url || !key) return Response.json({ error: "Database belum dikonfigurasi" }, { status: 500 });
   const payload = await request.json() as { event?: string; from?: string; phone?: string; jid?: string; message_id?: string; type?: string; text?: string; message?: string; body?: string; data?: { from?: string; phone?: string; jid?: string; message_id?: string; type?: string; text?: string; message?: string; body?: string; media_url?: string; timestamp?: number }; media_url?: string; timestamp?: number };
   const incoming = payload.data ?? payload;
-  const sender = incoming.from ?? incoming.phone ?? incoming.jid?.split("@")[0];
-  if (!sender) return Response.json({ received: true });
+  const senderValue = incoming.from ?? incoming.phone ?? incoming.jid?.split("@")[0];
+  const sender = typeof senderValue === "string" ? senderValue : typeof senderValue === "object" && senderValue !== null ? String((senderValue as { phone?: string; number?: string }).phone ?? (senderValue as { number?: string }).number ?? "") : "";
+  if (!sender) return Response.json({ received: true, ignored: true, reason: "sender missing" });
   const client = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
   const phone = sender.replace(/\D/g, "");
   const messageTime = new Date((incoming.timestamp ?? Math.floor(Date.now() / 1000)) * 1000).toISOString();
@@ -31,5 +32,5 @@ export async function POST(request: Request) {
   }
   const { error } = await client.from("wa_crm_messages").insert({ conversation_id: conversation.id, direction: "inbound", message_type: incoming.type ?? "text", body: incoming.text ?? incoming.message ?? incoming.body ?? "", media_url: incoming.media_url ?? null, provider_message_id: incoming.message_id ?? null, sent_at: messageTime });
   if (error) return Response.json({ error: error.message }, { status: 500 });
-  return Response.json({ received: true });
+  return Response.json({ received: true, saved: true });
 }
