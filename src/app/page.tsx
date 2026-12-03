@@ -1,13 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createClient } from "@supabase/supabase-js";
 import {
   Archive, CheckCheck, FileText, Image as ImageIcon,
-  Inbox, MapPin, Menu, MessageCircle, MoreVertical, PanelLeftClose, Paperclip, Phone, Search,
+  Inbox, LogOut, MapPin, Menu, MessageCircle, MoreVertical, PanelLeftClose, Paperclip, Phone, Search,
   Send, Smile, Star, Users, X, Zap
 } from "lucide-react";
 
 type Conversation = { name: string; message: string; time: string; unread?: number; unreplied?: boolean; avatar: string; online?: boolean; label?: string };
+type TeamMember = { id: string; name: string; role: string; department: string; email: string; phone: string; status: string; initials: string; color: string };
+
+const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "https://placeholder.supabase.co", process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "placeholder-anon-key");
 
 const conversations: Conversation[] = [
   { name: "Priya Sharma", message: "Hi, do you have this in stock?", time: "10:24", unread: 1, avatar: "PS", online: true, label: "New Lead" },
@@ -62,6 +66,11 @@ export default function Home() {
 
   function sendMessage() { if (!draft.trim()) return; setSent((current) => [...current, draft.trim()]); setDraft(""); setToast("Pesan ditambahkan ke percakapan mock"); }
   function notify(message: string) { setToast(message); setTimeout(() => setToast(""), 2200); }
+  async function handleLogout() {
+    await supabase.auth.signOut();
+    localStorage.clear();
+    window.location.assign(process.env.NEXT_PUBLIC_MAIN_APP_LOGIN_URL || "/login");
+  }
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(""), 2200); return () => clearTimeout(timer); }, [toast]);
   useEffect(() => {
     function closeAttachmentMenu(event: MouseEvent) {
@@ -75,7 +84,7 @@ export default function Home() {
     <aside className={`${mobileNav ? "flex" : "hidden"} ${sidebarCollapsed ? "md:w-[76px]" : "md:w-[248px]"} absolute inset-y-0 left-0 z-30 w-[248px] flex-col bg-[#17284c] text-white shadow-2xl transition-[width] duration-200 md:relative md:flex`}>
       <div className={`relative flex h-[72px] items-center border-b border-white/10 ${sidebarCollapsed ? "justify-center px-2" : "gap-3 px-5"}`}><button onClick={() => sidebarCollapsed && setSidebarCollapsed(false)} className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#25d486] text-lg font-bold text-[#113447] ${sidebarCollapsed ? "cursor-pointer transition-transform hover:scale-105" : "cursor-default"}`} aria-label={sidebarCollapsed ? "Tampilkan navbar" : undefined}>WA</button>{!sidebarCollapsed && <div><p className="text-[17px] font-bold tracking-tight">Tunas<span className="text-[#54e7a0]">CRM</span></p><p className="text-[10px] text-slate-300">WhatsApp workspace</p></div>}<button onClick={() => setMobileNav(false)} className="ml-auto md:hidden"><X size={18}/></button>{!sidebarCollapsed && <button onClick={() => setSidebarCollapsed(true)} className="ml-auto hidden rounded-lg p-2 text-slate-300 transition-colors hover:bg-white/10 md:block" aria-label="Sembunyikan menu"><PanelLeftClose size={17}/></button>}</div>
       <nav className={`scrollbar-thin flex-1 space-y-1 overflow-y-auto py-5 ${sidebarCollapsed ? "px-2" : "px-3"}`}>{navItems.map(({ label, icon: Icon, count }) => <button key={label} title={sidebarCollapsed ? label : undefined} onClick={() => { setActiveNav(label); setMobileNav(false); notify(`${label} dipilih`); }} className={`flex w-full items-center gap-3 rounded-lg py-3 text-left text-[13px] ${sidebarCollapsed ? "justify-center px-2" : "px-3"} ${activeNav === label ? "bg-[#294474] font-semibold text-white" : "text-slate-300 hover:bg-white/10"}`}><Icon size={17} strokeWidth={1.8}/>{!sidebarCollapsed && <span>{label}</span>}{!sidebarCollapsed && count && <span className="ml-auto rounded-full bg-[#20b978] px-2 py-0.5 text-[10px] font-bold">{count}</span>}</button>)}</nav>
-      <div className={`flex items-center gap-3 border-t border-white/10 py-4 ${sidebarCollapsed ? "justify-center px-3" : "px-5"}`}><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#d8b4fe] text-xs font-bold text-[#48266d]">RK</div>{!sidebarCollapsed && <><div className="min-w-0"><p className="truncate text-xs font-semibold">Rohit Kumar</p><p className="text-[10px] text-slate-400">Admin</p></div></>}</div>
+      <div className={`flex items-center gap-3 border-t border-white/10 py-4 ${sidebarCollapsed ? "justify-center px-3" : "px-5"}`}><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#d8b4fe] text-xs font-bold text-[#48266d]">RK</div>{!sidebarCollapsed && <><div className="min-w-0"><p className="truncate text-xs font-semibold">Rohit Kumar</p><p className="text-[10px] text-slate-400">Admin</p></div><button onClick={handleLogout} className="ml-auto rounded-lg p-2 text-slate-400 transition hover:bg-white/10 hover:text-white" aria-label="Logout" title="Logout"><LogOut size={16}/></button></>}</div>
     </aside>
     {mobileNav && <button aria-label="Tutup navigasi" className="absolute inset-0 z-20 bg-slate-950/30 md:hidden" onClick={() => setMobileNav(false)}/>} 
     <section className="flex min-w-0 flex-1 flex-col">
@@ -119,28 +128,65 @@ function TemplatesPage({ notify }: { notify: (message: string) => void }) {
   return <section className="flex min-h-0 flex-1 flex-col bg-[#f7f9fc]"><div className="flex items-center justify-between border-b border-[#e8edf4] bg-white px-6 py-5"><div><p className="text-[11px] font-semibold text-[#159465]">Workspace</p><h1 className="mt-1 text-xl font-bold text-[#19233b]">Template pesan cepat</h1><p className="mt-1 text-xs text-slate-500">Simpan balasan yang sering digunakan oleh tim.</p></div><button onClick={() => setShowForm(true)} className="rounded-lg bg-[#18aa70] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#128c5d]">+ Buat template</button></div><div className="flex-1 overflow-y-auto p-6"><div className="grid gap-4 lg:grid-cols-2">{templates.map((template) => <article key={template.name} className="rounded-xl border border-[#e8edf4] bg-white p-5 shadow-sm"><div className="flex items-start justify-between gap-3"><div><h2 className="text-sm font-bold text-[#26334d]">{template.name}</h2><span className="mt-2 inline-flex rounded-full bg-[#e1f8ed] px-2 py-1 text-[10px] font-semibold text-[#138f5d]">{template.category}</span></div><button onClick={() => { navigator.clipboard?.writeText(template.body); notify("Template disalin"); }} className="rounded-lg border border-[#dfe6ed] px-3 py-1.5 text-[10px] font-semibold text-slate-500 hover:bg-slate-50">Salin</button></div><p className="mt-4 rounded-lg bg-[#f7f9fc] p-3 text-xs leading-5 text-slate-600">{template.body}</p></article>)}</div></div>{showForm && <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#10203d]/35 p-4"><div role="dialog" aria-modal="true" className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl"><div className="flex items-start justify-between"><h2 className="text-base font-bold text-[#19233b]">Buat template baru</h2><button onClick={() => setShowForm(false)} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"><X size={17}/></button></div><label className="mt-5 block text-xs font-semibold text-slate-600">Nama template<input value={name} onChange={(event) => setName(event.target.value)} className="mt-2 h-10 w-full rounded-lg border border-[#e5eaf0] px-3 text-sm outline-none focus:border-[#36c98a]" placeholder="Contoh: Follow up lead"/></label><label className="mt-4 block text-xs font-semibold text-slate-600">Isi pesan<textarea value={body} onChange={(event) => setBody(event.target.value)} rows={4} className="mt-2 w-full resize-none rounded-lg border border-[#e5eaf0] p-3 text-sm outline-none focus:border-[#36c98a]" placeholder="Tulis pesan cepat..."/></label><div className="mt-5 flex justify-end gap-2"><button onClick={() => setShowForm(false)} className="rounded-lg px-3 py-2 text-xs text-slate-500 hover:bg-slate-100">Batal</button><button onClick={saveTemplate} disabled={!name.trim() || !body.trim()} className="rounded-lg bg-[#18aa70] px-4 py-2 text-xs font-bold text-white disabled:opacity-40">Simpan template</button></div></div></div>}</section>;
 }
 
-const teamMembers = [
-  { name: "Rohit Kumar", role: "Admin", department: "Customer Success", email: "rohit.kumar@tunasbahasa.id", phone: "+62 812 3456 7890", status: "Aktif", initials: "RK", color: "bg-[#d8b4fe] text-[#48266d]" },
-  { name: "Ayu Lestari", role: "Agent", department: "Sales", email: "ayu.lestari@tunasbahasa.id", phone: "+62 813 4567 8901", status: "Aktif", initials: "AL", color: "bg-[#bdebd7] text-[#176c4d]" },
-  { name: "Bima Pratama", role: "Agent", department: "Customer Support", email: "bima.pratama@tunasbahasa.id", phone: "+62 821 5678 9012", status: "Aktif", initials: "BP", color: "bg-[#ffd7a8] text-[#8b541c]" },
-  { name: "Citra Maharani", role: "Supervisor", department: "Operations", email: "citra.maharani@tunasbahasa.id", phone: "+62 822 6789 0123", status: "Offline", initials: "CM", color: "bg-[#c7d9f8] text-[#31548a]" },
-];
-
 function TeamPage() {
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("Semua status");
-  const [access, setAccess] = useState<Record<string, boolean>>(() => Object.fromEntries(teamMembers.map((member) => [member.email, member.status === "Aktif"])));
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [access, setAccess] = useState<Record<string, boolean>>({});
 
-  function toggleAccess(email: string) {
-    setAccess((current) => ({ ...current, [email]: !current[email] }));
+  useEffect(() => {
+    let cancelled = false;
+    async function loadTeamMembers() {
+      const { data, error } = await supabase.from("cm_employees").select("id, nama_lengkap, role, email, no_wa, no_tlp, is_active").order("nama_lengkap");
+      if (cancelled) return;
+      if (error) {
+        setLoadError(error.message);
+        setIsLoading(false);
+        return;
+      }
+      const members = (data ?? []).map((row, index): TeamMember => {
+        const name = row.nama_lengkap ?? "Tanpa nama";
+        const initials = name.split(" ").filter(Boolean).slice(0, 2).map((part: string) => part[0]).join("").toUpperCase();
+        const colors = ["bg-[#d8b4fe] text-[#48266d]", "bg-[#bdebd7] text-[#176c4d]", "bg-[#ffd7a8] text-[#8b541c]", "bg-[#c7d9f8] text-[#31548a]"];
+        return { id: row.id, name, role: row.role ?? "staff", department: "Sistem utama", email: row.email ?? "-", phone: row.no_wa ?? row.no_tlp ?? "-", status: row.is_active ? "Aktif" : "Offline", initials: initials || `U${index + 1}`, color: colors[index % colors.length] };
+      });
+      setTeamMembers(members);
+      setAccess(Object.fromEntries(members.map((member) => [member.id, member.status === "Aktif"])));
+      setIsLoading(false);
+    }
+    loadTeamMembers();
+    return () => { cancelled = true; };
+  }, []);
+
+  async function toggleAccess(id: string) {
+    const nextAccess = !access[id];
+    setAccess((current) => ({ ...current, [id]: nextAccess }));
+    const { error } = await supabase.from("cm_employees").update({ is_active: nextAccess }).eq("id", id);
+    if (error) {
+      setAccess((current) => ({ ...current, [id]: !nextAccess }));
+      setLoadError(error.message);
+      return;
+    }
+    setTeamMembers((current) => current.map((member) => member.id === id ? { ...member, status: nextAccess ? "Aktif" : "Offline" } : member));
   }
+
   const matches = teamMembers.filter((member) => {
     const matchesQuery = `${member.name} ${member.role} ${member.department} ${member.email}`.toLowerCase().includes(query.toLowerCase());
     return matchesQuery && (status === "Semua status" || member.status === status);
   });
-  return <section className="flex min-h-0 flex-1 flex-col bg-[#f7f9fc]"><div className="flex items-center justify-between border-b border-[#e8edf4] bg-white px-6 py-5"><div><p className="text-[11px] font-semibold text-[#159465]">Workspace</p><h1 className="mt-1 text-xl font-bold text-[#19233b]">Team</h1><p className="mt-1 text-xs text-slate-500">Data employee dari sistem utama yang memiliki akses ke WA CRM.</p></div><span className="rounded-full bg-[#e1f8ed] px-3 py-1.5 text-[10px] font-bold text-[#138f5d]">{teamMembers.length} employee</span></div><div className="flex-1 overflow-y-auto p-6"><div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between"><div className="relative max-w-xl flex-1"><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama, jabatan, atau email..." className="h-11 w-full rounded-xl border border-[#e5eaf0] bg-white pl-10 pr-3 text-sm outline-none focus:border-[#36c98a] focus:ring-4 focus:ring-[#dff8e9]"/></div><select value={status} onChange={(event) => setStatus(event.target.value)} className="h-11 rounded-xl border border-[#e5eaf0] bg-white px-3 text-xs text-slate-600 outline-none focus:border-[#36c98a]"><option>Semua status</option><option>Aktif</option><option>Offline</option></select></div><div className="mt-5 overflow-hidden rounded-xl border border-[#e8edf4] bg-white shadow-sm"><div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left"><thead className="border-b border-[#edf0f5] bg-[#fbfcfe] text-[10px] font-bold text-slate-400"><tr><th className="px-4 py-3">Employee</th><th className="px-4 py-3">Jabatan</th><th className="px-4 py-3">Department</th><th className="px-4 py-3">Kontak</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Akses WA CRM</th></tr></thead><tbody className="divide-y divide-[#f0f2f6]">{matches.map((member) => <tr key={member.email} className="transition hover:bg-[#f7fcf9]"><td className="px-4 py-3"><div className="flex items-center gap-3"><div className={`flex h-9 w-9 items-center justify-center rounded-full text-[10px] font-bold ${member.color}`}>{member.initials}</div><div><p className="text-xs font-bold text-[#26334d]">{member.name}</p><p className="mt-0.5 text-[10px] text-slate-400">{member.email}</p></div></div></td><td className="px-4 py-3 text-xs text-slate-600">{member.role}</td><td className="px-4 py-3 text-xs text-slate-600">{member.department}</td><td className="px-4 py-3 text-[11px] text-slate-500">{member.phone}</td><td className="px-4 py-3"><span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[10px] font-semibold ${member.status === "Aktif" ? "bg-emerald-50 text-emerald-600" : "bg-slate-100 text-slate-500"}`}><span className={`h-1.5 w-1.5 rounded-full ${member.status === "Aktif" ? "bg-emerald-500" : "bg-slate-400"}`}/>{member.status}</span></td><td className="px-4 py-3"><button type="button" role="switch" aria-checked={Boolean(access[member.email])} aria-label={`${Boolean(access[member.email]) ? "Cabut" : "Berikan"} akses WA CRM untuk ${member.name}`} onClick={() => toggleAccess(member.email)} className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${access[member.email] ? "bg-[#19aa70]" : "bg-slate-300"}`}><span className={`h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${access[member.email] ? "translate-x-6" : "translate-x-1"}`}/></button><span className={`ml-2 text-[10px] font-semibold ${access[member.email] ? "text-[#138f5d]" : "text-slate-400"}`}>{access[member.email] ? "Diizinkan" : "Diblokir"}</span></td></tr>)}</tbody></table></div>{matches.length === 0 && <p className="py-12 text-center text-sm text-slate-400">Employee tidak ditemukan.</p>}</div></div></section>;
-}
 
+  return <section className="flex min-h-0 flex-1 flex-col bg-[#f7f9fc]">
+    <div className="flex items-center justify-between border-b border-[#e8edf4] bg-white px-6 py-5"><div><p className="text-[11px] font-semibold text-[#159465]">Workspace</p><h1 className="mt-1 text-xl font-bold text-[#19233b]">Team</h1><p className="mt-1 text-xs text-slate-500">Data employee dari sistem utama yang memiliki akses ke WA CRM.</p></div><span className="rounded-full bg-[#e1f8ed] px-3 py-1.5 text-[10px] font-bold text-[#138f5d]">{teamMembers.length} employee</span></div>
+    <div className="flex-1 overflow-y-auto p-6">
+      {isLoading ? <p className="py-12 text-center text-sm text-slate-400">Memuat data employee dari sistem utama...</p> : loadError ? <p className="rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-600">Data employee tidak dapat dimuat: {loadError}</p> : <>
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between"><div className="relative max-w-xl flex-1"><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama, jabatan, atau email..." className="h-11 w-full rounded-xl border border-[#e5eaf0] bg-white pl-10 pr-3 text-sm outline-none focus:border-[#36c98a] focus:ring-4 focus:ring-[#dff8e9]"/></div><select value={status} onChange={(event) => setStatus(event.target.value)} className="h-11 rounded-xl border border-[#e5eaf0] bg-white px-3 text-xs text-slate-600 outline-none focus:border-[#36c98a]"><option>Semua status</option><option>Aktif</option><option>Offline</option></select></div>
+        <div className="mt-5 overflow-hidden rounded-xl border border-[#e8edf4] bg-white shadow-sm"><div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left"><thead className="border-b border-[#edf0f5] bg-[#fbfcfe] text-[10px] font-bold text-slate-400"><tr><th className="px-4 py-3">Employee</th><th className="px-4 py-3">Jabatan</th><th className="px-4 py-3">Department</th><th className="px-4 py-3">Kontak</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Akses WA CRM</th></tr></thead><tbody className="divide-y divide-[#f0f2f6]">{matches.map((member) => <tr key={member.id} className="transition hover:bg-[#f7fcf9]"><td className="px-4 py-3"><div className="flex items-center gap-3"><div className={`flex h-9 w-9 items-center justify-center rounded-full text-[10px] font-bold ${member.color}`}>{member.initials}</div><div><p className="text-xs font-bold text-[#26334d]">{member.name}</p><p className="mt-0.5 text-[10px] text-slate-400">{member.email}</p></div></div></td><td className="px-4 py-3 text-xs text-slate-600">{member.role}</td><td className="px-4 py-3 text-xs text-slate-600">{member.department}</td><td className="px-4 py-3 text-[11px] text-slate-500">{member.phone}</td><td className="px-4 py-3"><span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[10px] font-semibold ${member.status === "Aktif" ? "bg-emerald-50 text-emerald-600" : "bg-slate-100 text-slate-500"}`}><span className={`h-1.5 w-1.5 rounded-full ${member.status === "Aktif" ? "bg-emerald-500" : "bg-slate-400"}`}/>{member.status}</span></td><td className="px-4 py-3"><button type="button" role="switch" aria-checked={Boolean(access[member.id])} aria-label={`${Boolean(access[member.id]) ? "Cabut" : "Berikan"} akses WA CRM untuk ${member.name}`} onClick={() => toggleAccess(member.id)} className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${access[member.id] ? "bg-[#19aa70]" : "bg-slate-300"}`}><span className={`h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${access[member.id] ? "translate-x-6" : "translate-x-1"}`}/></button><span className={`ml-2 text-[10px] font-semibold ${access[member.id] ? "text-[#138f5d]" : "text-slate-400"}`}>{access[member.id] ? "Diizinkan" : "Diblokir"}</span></td></tr>)}</tbody></table></div>{matches.length === 0 && <p className="py-12 text-center text-sm text-slate-400">Employee tidak ditemukan.</p>}</div>
+      </>}
+    </div>
+  </section>;
+}
 function ContactsPage({ contacts, onSelect }: { contacts: Conversation[]; onSelect: (contact: Conversation) => void }) {
   const [query, setQuery] = useState("");
   const matches = contacts.filter((item) => `${item.name} ${item.message}`.toLowerCase().includes(query.toLowerCase()));
