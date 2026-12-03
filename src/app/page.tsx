@@ -62,6 +62,7 @@ export default function Home() {
   const [toast, setToast] = useState("");
   const [note, setNote] = useState("");
   const [sessionEmployee, setSessionEmployee] = useState<{ id: string; name: string; email: string; role: string } | null>(null);
+  const [accessAllowed, setAccessAllowed] = useState<boolean | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const filtered = useMemo(() => conversations.filter((item) => {
     const matchesQuery = `${item.name} ${item.message}`.toLowerCase().includes(query.toLowerCase());
@@ -120,8 +121,14 @@ export default function Home() {
         try { session = JSON.parse(decodeURIComponent(cookie.split("=").slice(1).join("="))); } catch { session = null; }
       }
     }
-    const timer = window.setTimeout(() => {
+    const timer = window.setTimeout(async () => {
       setSessionEmployee(session);
+      if (session?.id) {
+        const { data, error } = await supabase.from("wa_crm_employee_access").select("access_enabled").eq("employee_id", session.id).maybeSingle();
+        setAccessAllowed(!error && data?.access_enabled === true);
+      } else {
+        setAccessAllowed(false);
+      }
       setAuthLoading(false);
     }, 0);
     return () => window.clearTimeout(timer);
@@ -135,8 +142,9 @@ export default function Home() {
     return () => document.removeEventListener("mousedown", closeAttachmentMenu);
   }, []);
 
-  if (authLoading) return <main className="flex min-h-screen items-center justify-center bg-[#f7f9fc] text-sm text-slate-500">Memeriksa autentifikasi...</main>;
+  if (authLoading || (sessionEmployee && accessAllowed === null)) return <main className="flex min-h-screen items-center justify-center bg-[#f7f9fc] text-sm text-slate-500">Memeriksa akses WA CRM...</main>;
   if (!sessionEmployee) return <main className="flex min-h-screen items-center justify-center bg-[#f7f9fc] text-sm text-slate-500">Mengalihkan ke login utama...</main>;
+  if (!accessAllowed) return <main className="flex min-h-screen items-center justify-center bg-[#f7f9fc] p-4"><div className="w-full max-w-md rounded-2xl border border-[#e8edf4] bg-white p-6 text-center shadow-xl"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-amber-100 text-xl">!</div><h1 className="mt-4 text-lg font-bold text-[#19233b]">Akses WA CRM belum diizinkan</h1><p className="mt-2 text-sm text-slate-500">Akun Anda sudah terverifikasi, tetapi belum mendapatkan izin untuk menggunakan aplikasi WA CRM.</p><button onClick={handleLogout} className="mt-5 rounded-lg bg-[#17284c] px-4 py-2 text-xs font-bold text-white">Kembali ke login</button></div></main>;
 
   return <main className="flex h-screen min-h-[680px] overflow-hidden bg-[#f7f9fc]">
     <aside className={`${mobileNav ? "flex" : "hidden"} ${sidebarCollapsed ? "md:w-[76px]" : "md:w-[248px]"} absolute inset-y-0 left-0 z-30 w-[248px] flex-col bg-[#17284c] text-white shadow-2xl transition-[width] duration-200 md:relative md:flex`}>
