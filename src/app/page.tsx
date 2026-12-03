@@ -63,9 +63,22 @@ export default function Home() {
   const [note, setNote] = useState("");
   const [sessionEmployee] = useState<{ id: string; name: string; email: string; role: string } | null>(() => {
     if (typeof window === "undefined") return null;
+    const sessionParam = new URLSearchParams(window.location.search).get("session");
+    if (sessionParam) {
+      try {
+        const session = JSON.parse(atob(sessionParam));
+        window.sessionStorage.setItem("central_management_session", JSON.stringify(session));
+        window.history.replaceState({}, "", window.location.pathname);
+        return session;
+      } catch { /* Ignore an invalid handoff token. */ }
+    }
     const stored = window.sessionStorage.getItem("central_management_session");
-    if (!stored) return null;
-    try { return JSON.parse(stored); } catch { window.sessionStorage.removeItem("central_management_session"); return null; }
+    if (stored) {
+      try { return JSON.parse(stored); } catch { window.sessionStorage.removeItem("central_management_session"); }
+    }
+    const cookie = document.cookie.split("; ").find((item) => item.startsWith("central_management_session="));
+    if (!cookie) return null;
+    try { return JSON.parse(decodeURIComponent(cookie.split("=").slice(1).join("="))); } catch { return null; }
   });
   const authLoading = false;
   const filtered = useMemo(() => conversations.filter((item) => {
