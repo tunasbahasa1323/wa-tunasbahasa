@@ -30,5 +30,17 @@ export async function POST(request: Request) {
   const providerResponse = await fetch(providerUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, api_key: apiKey, device_key: deviceKey, phone, type }) });
   const result = await providerResponse.json() as { status?: boolean; message?: string; message_id?: string };
   if (!providerResponse.ok || result.status === false) return Response.json({ error: result.message ?? "Pesan gagal dikirim" }, { status: providerResponse.ok ? 502 : providerResponse.status });
+
+  if (type === "text" && typeof payload.text === "string") {
+    const { data: existingConversation } = await client.from("wa_crm_conversations").select("id").eq("customer_phone", phone).maybeSingle();
+    const now = new Date().toISOString();
+    const conversation = existingConversation
+      ? existingConversation
+      : (await client.from("wa_crm_conversations").insert({ customer_name: phone, customer_phone: phone }).select("id").single()).data;
+    if (conversation) {
+      await client.from("wa_crm_conversations").update({ last_message_at: now, updated_at: now }).eq("id", conversation.id);
+      await client.from("wa_crm_messages").insert({ conversation_id: conversation.id, sender_employee_id: session.id, direction: "outbound", message_type: "text", body: payload.text, provider_message_id: result.message_id ?? null, sent_at: now });
+    }
+  }
   return Response.json(result);
 }

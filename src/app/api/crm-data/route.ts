@@ -38,6 +38,20 @@ export async function GET(request: Request) {
     if (error || accessError) return Response.json({ error: (error ?? accessError)?.message }, { status: 500 });
     return Response.json({ data, access });
   }
+  if (resource === "messages") {
+    const rawPhone = new URL(request.url).searchParams.get("phone") ?? "";
+    const phone = rawPhone.replace(/\D/g, "");
+    const alternatePhone = phone.startsWith("62") ? `0${phone.slice(2)}` : phone.startsWith("0") ? `62${phone.slice(1)}` : phone;
+    if (!phone) return Response.json({ data: [] });
+    const { data: conversation } = await client.from("wa_crm_conversations").select("id").in("customer_phone", [phone, alternatePhone]).maybeSingle();
+    if (!conversation) return Response.json({ data: [] });
+    const { data, error } = await client.from("wa_crm_messages").select("body, direction, sent_at").eq("conversation_id", conversation.id).is("deleted_at", null).order("sent_at", { ascending: true });
+    return error ? Response.json({ error: error.message }, { status: 500 }) : Response.json({ data });
+  }
+  if (resource === "conversation-counts") {
+    const { count, error } = await client.from("wa_crm_conversations").select("id", { count: "exact", head: true }).neq("status", "archived");
+    return error ? Response.json({ error: error.message }, { status: 500 }) : Response.json({ data: { all: count ?? 0, unread: 0, unreplied: 0 } });
+  }
   if (resource === "conversations") {
       const { data: conversations, error } = await client.from("wa_crm_conversations").select("id, customer_name, customer_phone, last_message_at, status").neq("status", "archived").order("last_message_at", { ascending: false });
       if (error) return Response.json({ error: error.message }, { status: 500 });
