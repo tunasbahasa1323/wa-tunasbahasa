@@ -103,6 +103,12 @@ export default function Home() {
       setIsUploading(false);
     }
   }
+  useEffect(() => {
+    if (!authLoading && !sessionEmployee) {
+      const next = encodeURIComponent(window.location.href);
+      window.location.replace(`https://www.tunasbahasa.my.id/login?next=${next}`);
+    }
+  }, [authLoading, sessionEmployee]);
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(""), 2200); return () => clearTimeout(timer); }, [toast]);
   useEffect(() => {
     function closeAttachmentMenu(event: MouseEvent) {
@@ -113,10 +119,7 @@ export default function Home() {
   }, []);
 
   if (authLoading) return <main className="flex min-h-screen items-center justify-center bg-[#f7f9fc] text-sm text-slate-500">Memeriksa autentifikasi...</main>;
-  if (!sessionEmployee) {
-    window.location.replace(`https://www.tunasbahasa.my.id/login?next=${encodeURIComponent(window.location.href)}`);
-    return <main className="flex min-h-screen items-center justify-center bg-[#f7f9fc] text-sm text-slate-500">Mengalihkan ke login utama...</main>;
-  }
+  if (!sessionEmployee) return <main className="flex min-h-screen items-center justify-center bg-[#f7f9fc] text-sm text-slate-500">Mengalihkan ke login utama...</main>;
 
   return <main className="flex h-screen min-h-[680px] overflow-hidden bg-[#f7f9fc]">
     <aside className={`${mobileNav ? "flex" : "hidden"} ${sidebarCollapsed ? "md:w-[76px]" : "md:w-[248px]"} absolute inset-y-0 left-0 z-30 w-[248px] flex-col bg-[#17284c] text-white shadow-2xl transition-[width] duration-200 md:relative md:flex`}>
