@@ -61,26 +61,8 @@ export default function Home() {
   const [showContactDetails, setShowContactDetails] = useState(false);
   const [toast, setToast] = useState("");
   const [note, setNote] = useState("");
-  const [sessionEmployee] = useState<{ id: string; name: string; email: string; role: string } | null>(() => {
-    if (typeof window === "undefined") return null;
-    const sessionParam = new URLSearchParams(window.location.search).get("session");
-    if (sessionParam) {
-      try {
-        const session = JSON.parse(atob(sessionParam));
-        window.sessionStorage.setItem("central_management_session", JSON.stringify(session));
-        window.history.replaceState({}, "", window.location.pathname);
-        return session;
-      } catch { /* Ignore an invalid handoff token. */ }
-    }
-    const stored = window.sessionStorage.getItem("central_management_session");
-    if (stored) {
-      try { return JSON.parse(stored); } catch { window.sessionStorage.removeItem("central_management_session"); }
-    }
-    const cookie = document.cookie.split("; ").find((item) => item.startsWith("central_management_session="));
-    if (!cookie) return null;
-    try { return JSON.parse(decodeURIComponent(cookie.split("=").slice(1).join("="))); } catch { return null; }
-  });
-  const authLoading = false;
+  const [sessionEmployee, setSessionEmployee] = useState<{ id: string; name: string; email: string; role: string } | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const filtered = useMemo(() => conversations.filter((item) => {
     const matchesQuery = `${item.name} ${item.message}`.toLowerCase().includes(query.toLowerCase());
     const matchesFilter = inboxFilter === "all" || (inboxFilter === "unread" ? Boolean(item.unread) : Boolean(item.unreplied));
@@ -117,11 +99,33 @@ export default function Home() {
     }
   }
   useEffect(() => {
-    if (!authLoading && !sessionEmployee) {
-      const next = encodeURIComponent(window.location.href);
-      window.location.replace(`https://www.tunasbahasa.my.id/login?next=${next}`);
+    const sessionParam = new URLSearchParams(window.location.search).get("session");
+    let session: { id: string; name: string; email: string; role: string } | null = null;
+    if (sessionParam) {
+      try { session = JSON.parse(atob(sessionParam)); } catch { session = null; }
+      if (session) {
+        window.sessionStorage.setItem("central_management_session", JSON.stringify(session));
+        window.history.replaceState({}, "", window.location.pathname);
+      }
     }
-  }, [authLoading, sessionEmployee]);
+    if (!session) {
+      const stored = window.sessionStorage.getItem("central_management_session");
+      if (stored) {
+        try { session = JSON.parse(stored); } catch { window.sessionStorage.removeItem("central_management_session"); }
+      }
+    }
+    if (!session) {
+      const cookie = document.cookie.split("; ").find((item) => item.startsWith("central_management_session="));
+      if (cookie) {
+        try { session = JSON.parse(decodeURIComponent(cookie.split("=").slice(1).join("="))); } catch { session = null; }
+      }
+    }
+    const timer = window.setTimeout(() => {
+      setSessionEmployee(session);
+      setAuthLoading(false);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(""), 2200); return () => clearTimeout(timer); }, [toast]);
   useEffect(() => {
     function closeAttachmentMenu(event: MouseEvent) {
