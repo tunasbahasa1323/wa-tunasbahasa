@@ -108,7 +108,11 @@ export default function Home() {
     if (!text) return;
     const phone = selected.phone ?? "";
     const response = await fetch("/api/whatsapp/send-message", { method: "POST", headers: { "Content-Type": "application/json", ...getSessionHeader() }, body: JSON.stringify({ phone, type: "text", text }) });
-    const result = await response.json() as { error?: string };
+    const responseBody = await response.text();
+    let result: { error?: string } = {};
+    if (responseBody.trim()) {
+      try { result = JSON.parse(responseBody) as { error?: string }; } catch { result = { error: "Respons server tidak valid" }; }
+    }
     if (!response.ok) { notify(`Pesan gagal dikirim: ${result.error ?? "Terjadi kesalahan"}`); return; }
     setSent((current) => [...current, text]);
     setDraft("");

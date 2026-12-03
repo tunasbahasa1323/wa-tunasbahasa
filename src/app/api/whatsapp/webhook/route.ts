@@ -12,25 +12,36 @@ export async function POST(request: Request) {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return Response.json({ error: "Database belum dikonfigurasi" }, { status: 500 });
-  const payload = await request.json() as { event?: string; from?: string; phone?: string; jid?: string; message_id?: string; type?: string; text?: string; message?: string; body?: string; data?: { from?: string; phone?: string; jid?: string; message_id?: string; type?: string; text?: string; message?: string; body?: string; media_url?: string; timestamp?: number }; media_url?: string; timestamp?: number };
+  const payload = await request.json() as { device_key?: string; name?: string; event?: string; from?: string; phone?: string; sender?: string; sender_phone?: string; remoteJid?: string; chatId?: string; jid?: string; message_id?: string; type?: string; text?: string; message?: string; body?: string; data?: { from?: string; phone?: string; sender?: string; sender_phone?: string; remoteJid?: string; chatId?: string; jid?: string; message_id?: string; type?: string; text?: string; message?: string; body?: string; media_url?: string; timestamp?: number }; media_url?: string; timestamp?: number };
   const incoming = payload.data ?? payload;
-  const senderValue = incoming.from ?? incoming.phone ?? incoming.jid?.split("@")[0];
+  const incomingRecord = incoming as Record<string, unknown>;
+  const senderValue = incomingRecord.from ?? incomingRecord.phone ?? incomingRecord.sender ?? incomingRecord.sender_phone ?? incomingRecord.remoteJid ?? incomingRecord.chatId ?? incomingRecord.jid;
   const sender = typeof senderValue === "string" ? senderValue : typeof senderValue === "object" && senderValue !== null ? String((senderValue as { phone?: string; number?: string }).phone ?? (senderValue as { number?: string }).number ?? "") : "";
-  if (!sender) return Response.json({ received: true, ignored: true, reason: "sender missing" });
+  const normalizedSender = sender.replace(/@s\.whatsapp\.net$/, "").replace(/@g\.us$/, "");
+  const customerName = typeof payload.name === "string" && payload.name.trim() ? payload.name.trim() : normalizedSender;
+  const messageBody = incoming.text ?? incoming.message ?? incoming.body ?? payload.message ?? "";
+  const providerMessageId = incoming.message_id ?? payload.message_id ?? null;
+  console.info("[whatsapp-webhook] received", { keys: Object.keys(payload), hasSender: Boolean(sender), hasMessage: Boolean(messageBody), type: payload.type });
   const client = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
-  const phone = sender.replace(/\D/g, "");
-  const messageTime = new Date((incoming.timestamp ?? Math.floor(Date.now() / 1000)) * 1000).toISOString();
+  let phone = normalizedSender.replace(/\D/g, "");
+  if (!phone && customerName) {
+    const { data: namedConversation } = await client.from("wa_crm_conversations").select("customer_phone").eq("customer_name", customerName).maybeSingle();
+    phone = namedConversation?.customer_phone?.replace(/\D/g, "") ?? "";
+  }
+  if (!phone) return Response.json({ received: true, ignored: true, reason: "sender missing; webhook did not include a phone number" });
+  if (!phone || !messageBody.trim()) return Response.json({ received: true, ignored: true, reason: !phone ? "sender invalid" : "message missing" });
+  const messageTime = new Date((incoming.timestamp ?? payload.timestamp ?? Math.floor(Date.now() / 1000)) * 1000).toISOString();
   const { data: existingConversation } = await client.from("wa_crm_conversations").select("id").eq("customer_phone", phone).maybeSingle();
   let conversation = existingConversation;
   if (conversation) {
     const { error } = await client.from("wa_crm_conversations").update({ last_message_at: messageTime, updated_at: new Date().toISOString() }).eq("id", conversation.id);
     if (error) return Response.json({ error: error.message }, { status: 500 });
   } else {
-    const { data, error } = await client.from("wa_crm_conversations").insert({ customer_phone: phone, customer_name: phone, last_message_at: messageTime, updated_at: new Date().toISOString() }).select("id").single();
+    const { data, error } = await client.from("wa_crm_conversations").insert({ customer_phone: phone, customer_name: customerName, last_message_at: messageTime, updated_at: new Date().toISOString() }).select("id").single();
     if (error || !data) return Response.json({ error: error?.message ?? "Percakapan gagal disimpan" }, { status: 500 });
     conversation = data;
   }
-  const { error } = await client.from("wa_crm_messages").insert({ conversation_id: conversation.id, direction: "inbound", message_type: incoming.type ?? "text", body: incoming.text ?? incoming.message ?? incoming.body ?? "", media_url: incoming.media_url ?? null, provider_message_id: incoming.message_id ?? null, sent_at: messageTime });
+  const { error } = await client.from("wa_crm_messages").insert({ conversation_id: conversation.id, direction: "inbound", message_type: incoming.type ?? payload.type ?? "text", body: messageBody, media_url: incoming.media_url ?? payload.media_url ?? null, provider_message_id: providerMessageId, sent_at: messageTime });
   if (error) return Response.json({ error: error.message }, { status: 500 });
   return Response.json({ received: true, saved: true });
 }

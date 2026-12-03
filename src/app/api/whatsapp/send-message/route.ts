@@ -26,10 +26,20 @@ export async function POST(request: Request) {
   const payload = await request.json() as Record<string, unknown>;
   const phone = typeof payload.phone === "string" ? payload.phone.replace(/\D/g, "") : "";
   const type = typeof payload.type === "string" ? payload.type : "text";
-  if (!phone || !["text", "image", "video", "audio", "document", "location", "template"].includes(type)) return Response.json({ error: "Nomor atau tipe pesan tidak valid" }, { status: 400 });
-  const providerResponse = await fetch(providerUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, api_key: apiKey, device_key: deviceKey, phone, type }) });
-  const result = await providerResponse.json() as { status?: boolean; message?: string; message_id?: string };
-  if (!providerResponse.ok || result.status === false) return Response.json({ error: result.message ?? "Pesan gagal dikirim" }, { status: providerResponse.ok ? 502 : providerResponse.status });
+  if (!phone || type !== "text" || typeof payload.text !== "string" || !payload.text.trim()) return Response.json({ error: "Nomor atau pesan teks tidak valid" }, { status: 400 });
+  const providerResponse = await fetch(providerUrl, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ phone, device_key: deviceKey, api_key: apiKey, method: "text", text: payload.text, is_group: false }) });
+  const providerBody = await providerResponse.text();
+  let result: { status?: boolean; message?: string; message_id?: string } = {};
+  if (providerBody.trim()) {
+    try {
+      result = JSON.parse(providerBody) as { status?: boolean; message?: string; message_id?: string };
+    } catch {
+      const contentType = providerResponse.headers.get("content-type") ?? "unknown";
+      const responsePreview = providerBody.replace(/\s+/g, " ").trim().slice(0, 240);
+      return Response.json({ error: `Respons Omnichat bukan JSON yang valid (HTTP ${providerResponse.status}, ${contentType}): ${responsePreview || "body kosong"}` }, { status: 502 });
+    }
+  }
+  if (!providerResponse.ok || result.status === false || !providerBody.trim()) return Response.json({ error: result.message ?? `Omnichat tidak memberikan respons (${providerResponse.status})` }, { status: providerResponse.ok ? 502 : providerResponse.status });
 
   if (type === "text" && typeof payload.text === "string") {
     const { data: existingConversation } = await client.from("wa_crm_conversations").select("id").eq("customer_phone", phone).maybeSingle();
