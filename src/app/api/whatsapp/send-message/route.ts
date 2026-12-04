@@ -12,7 +12,7 @@ function getSession(request: Request) {
   const cookie = request.headers.get("cookie")?.split("; ").find((item) => item.startsWith("central_management_session="));
   const raw = cookie ? decodeURIComponent(cookie.slice("central_management_session=".length)) : request.headers.get("x-central-session");
   if (!raw) return null;
-  try { return JSON.parse(raw) as { id?: string }; } catch { return null; }
+  try { return JSON.parse(raw) as { id?: string; name?: string }; } catch { return null; }
 }
 
 export async function POST(request: Request) {
@@ -52,7 +52,8 @@ export async function POST(request: Request) {
     if (conversationError) return Response.json({ error: `Pesan terkirim, tetapi percakapan gagal diperbarui: ${conversationError.message}` }, { status: 500 });
     const { data: savedMessage, error: messageError } = await client.from("wa_crm_messages").insert({ conversation_id: conversation.id, sender_employee_id: session.id, direction: "outbound", message_type: "text", body: payload.text, provider_message_id: result.message_id ?? null, sent_at: now }).select("body, direction, sent_at").single();
     if (messageError || !savedMessage) return Response.json({ error: `Pesan terkirim, tetapi gagal disimpan di database: ${messageError?.message ?? "data pesan kosong"}` }, { status: 500 });
-    return Response.json({ ...result, saved_message: savedMessage });
+    const { data: employee } = await client.from("cm_employees").select("nama_lengkap").eq("id", session.id).maybeSingle();
+    return Response.json({ ...result, saved_message: { ...savedMessage, sender_name: employee?.nama_lengkap ?? session.name ?? null } });
   }
   return Response.json(result);
 }

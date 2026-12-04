@@ -45,8 +45,13 @@ export async function GET(request: Request) {
     if (!phone) return Response.json({ data: [] });
     const { data: conversation } = await client.from("wa_crm_conversations").select("id").in("customer_phone", [phone, alternatePhone]).maybeSingle();
     if (!conversation) return Response.json({ data: [] });
-    const { data, error } = await client.from("wa_crm_messages").select("body, direction, sent_at").eq("conversation_id", conversation.id).is("deleted_at", null).order("sent_at", { ascending: true });
-    return error ? Response.json({ error: error.message }, { status: 500 }) : Response.json({ data });
+    const { data, error } = await client.from("wa_crm_messages").select("body, direction, sent_at, sender_employee_id").eq("conversation_id", conversation.id).is("deleted_at", null).order("sent_at", { ascending: true });
+    if (error) return Response.json({ error: error.message }, { status: 500 });
+    const employeeIds = [...new Set((data ?? []).map((message) => message.sender_employee_id).filter(Boolean))];
+    const { data: employees, error: employeeError } = employeeIds.length > 0 ? await client.from("cm_employees").select("id, nama_lengkap").in("id", employeeIds) : { data: [], error: null };
+    if (employeeError) return Response.json({ error: employeeError.message }, { status: 500 });
+    const employeeNames = new Map((employees ?? []).map((employee) => [employee.id, employee.nama_lengkap]));
+    return Response.json({ data: (data ?? []).map((message) => ({ ...message, sender_name: message.sender_employee_id ? employeeNames.get(message.sender_employee_id) ?? null : null })) });
   }
   if (resource === "conversation-counts") {
     const { count, error } = await client.from("wa_crm_conversations").select("id", { count: "exact", head: true }).neq("status", "archived");
