@@ -22,7 +22,7 @@ export async function notifyEmployees(client: SupabaseClient, payload: { title: 
   const body = JSON.stringify(payload);
   await Promise.allSettled((subscriptions as PushSubscriptionRow[]).map(async (subscription) => {
     try {
-      await webpush.sendNotification({ endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } }, body);
+      await webpush.sendNotification({ endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } }, body, { TTL: 86400, urgency: "high" });
     } catch (deliveryError) {
       const statusCode = (deliveryError as { statusCode?: number }).statusCode;
       if (statusCode === 404 || statusCode === 410) await client.from("wa_crm_push_subscriptions").delete().eq("endpoint", subscription.endpoint);

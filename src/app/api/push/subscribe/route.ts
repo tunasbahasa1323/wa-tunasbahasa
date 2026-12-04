@@ -19,6 +19,8 @@ export async function POST(request: Request) {
   if (!employeeId || !supabase) return Response.json({ error: "Sesi atau database tidak valid" }, { status: 401 });
   const subscription = await request.json() as { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
   if (!subscription.endpoint || !subscription.keys?.p256dh || !subscription.keys.auth) return Response.json({ error: "Push subscription tidak valid" }, { status: 400 });
+  const { data: access } = await supabase.from("wa_crm_employee_access").select("access_enabled").eq("employee_id", employeeId).maybeSingle();
+  if (!access?.access_enabled) return Response.json({ error: "Akses WA CRM tidak diizinkan" }, { status: 403 });
   const { error } = await supabase.from("wa_crm_push_subscriptions").upsert({ employee_id: employeeId, endpoint: subscription.endpoint, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth, user_agent: request.headers.get("user-agent") ?? "", updated_at: new Date().toISOString() }, { onConflict: "endpoint" });
   return error ? Response.json({ error: error.message }, { status: 500 }) : Response.json({ data: true });
 }
