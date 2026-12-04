@@ -16,6 +16,13 @@ function getSessionHeader(): Record<string, string> {
   return session ? { "x-central-session": session } : {};
 }
 
+function vapidKeyToUint8Array(value: string) {
+  const padding = "=".repeat((4 - (value.length % 4)) % 4);
+  const base64 = (value + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = window.atob(base64);
+  return Uint8Array.from(raw, (character) => character.charCodeAt(0));
+}
+
 const conversations: Conversation[] = [
   { name: "Priya Sharma", message: "Hi, do you have this in stock?", time: "10:24", unread: 1, avatar: "PS", online: true, label: "New Lead" },
   { name: "Rahul Mehta", message: "Thanks! When will it be delivered?", time: "09:41", unread: 1, unreplied: true, avatar: "RM" },
@@ -89,8 +96,9 @@ export default function Home() {
       const configResponse = await fetch("/api/crm-data?resource=push-config", { headers: getSessionHeader() });
       const config = await configResponse.json() as { data?: { publicKey?: string } };
       if (cancelled || !config.data?.publicKey || localStorage.getItem("wa_crm_notifications") !== "enabled") return;
-      const registration = await navigator.serviceWorker.register("/sw.js");
-      const subscription = await registration.pushManager.getSubscription() ?? await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: config.data.publicKey });
+      const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+      await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.getSubscription() ?? await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: vapidKeyToUint8Array(config.data.publicKey) });
       await fetch("/api/push/subscribe", { method: "POST", headers: { "Content-Type": "application/json", ...getSessionHeader() }, body: JSON.stringify(subscription) });
     }
     const handleEnabled = () => void registerPush().catch(() => undefined);
@@ -202,14 +210,19 @@ export default function Home() {
     if (sessionParam) {
       try { session = JSON.parse(atob(sessionParam)); } catch { session = null; }
       if (session) {
-        window.sessionStorage.setItem("central_management_session", JSON.stringify(session));
+        const serializedSession = JSON.stringify(session);
+        window.sessionStorage.setItem("central_management_session", serializedSession);
+        document.cookie = `central_management_session=${encodeURIComponent(serializedSession)}; Max-Age=2592000; Path=/; SameSite=Lax; Secure`;
         window.history.replaceState({}, "", window.location.pathname);
       }
     }
     if (!session) {
       const stored = window.sessionStorage.getItem("central_management_session");
       if (stored) {
-        try { session = JSON.parse(stored); } catch { window.sessionStorage.removeItem("central_management_session"); }
+        try {
+          session = JSON.parse(stored);
+          document.cookie = `central_management_session=${encodeURIComponent(stored)}; Max-Age=2592000; Path=/; SameSite=Lax; Secure`;
+        } catch { window.sessionStorage.removeItem("central_management_session"); }
       }
     }
     if (!session) {
