@@ -15,10 +15,13 @@ export async function POST(request: Request) {
   const payload = await request.json() as { device_key?: string; name?: string; event?: string; from?: string; phone?: string; sender?: string; sender_phone?: string; remoteJid?: string; chatId?: string; jid?: string; message_id?: string; type?: string; text?: string; message?: string; body?: string; data?: { from?: string; phone?: string; sender?: string; sender_phone?: string; remoteJid?: string; chatId?: string; jid?: string; message_id?: string; type?: string; text?: string; message?: string; body?: string; media_url?: string; timestamp?: number }; media_url?: string; timestamp?: number };
   const incoming = payload.data ?? payload;
   const incomingRecord = incoming as Record<string, unknown>;
+    const nestedContact = incomingRecord.contact as Record<string, unknown> | undefined;
+    const nestedSender = incomingRecord.sender as Record<string, unknown> | undefined;
   const senderValue = incomingRecord.from ?? incomingRecord.phone ?? incomingRecord.sender ?? incomingRecord.sender_phone ?? incomingRecord.remoteJid ?? incomingRecord.chatId ?? incomingRecord.jid;
   const sender = typeof senderValue === "string" ? senderValue : typeof senderValue === "object" && senderValue !== null ? String((senderValue as { phone?: string; number?: string }).phone ?? (senderValue as { number?: string }).number ?? "") : "";
   const normalizedSender = sender.replace(/@s\.whatsapp\.net$/, "").replace(/@g\.us$/, "");
-  const customerName = typeof payload.name === "string" && payload.name.trim() ? payload.name.trim() : normalizedSender;
+  const providerName = incomingRecord.name ?? incomingRecord.push_name ?? incomingRecord.notify_name ?? nestedContact?.name ?? nestedContact?.push_name ?? nestedSender?.name ?? nestedSender?.push_name ?? payload.name;
+  const customerName = typeof providerName === "string" && providerName.trim() ? providerName.trim() : normalizedSender;
   const messageBody = incoming.text ?? incoming.message ?? incoming.body ?? payload.message ?? "";
   const providerMessageId = incoming.message_id ?? payload.message_id ?? null;
   console.info("[whatsapp-webhook] received", { keys: Object.keys(payload), hasSender: Boolean(sender), hasMessage: Boolean(messageBody), type: payload.type });
@@ -32,6 +35,14 @@ export async function POST(request: Request) {
   if (!phone || !messageBody.trim()) return Response.json({ received: true, ignored: true, reason: !phone ? "sender invalid" : "message missing" });
   const messageTime = new Date((incoming.timestamp ?? payload.timestamp ?? Math.floor(Date.now() / 1000)) * 1000).toISOString();
   const { data: existingConversation } = await client.from("wa_crm_conversations").select("id").eq("customer_phone", phone).maybeSingle();
+    const [{ data: knownCustomer }, { data: knownEmployee }] = await Promise.all([
+      client.from("cm_customers").select("id").eq("phone", phone).maybeSingle(),
+      client.from("cm_employees").select("id").or(`no_wa.eq.${phone},no_tlp.eq.${phone}`).maybeSingle(),
+    ]);
+    if (!knownCustomer && !knownEmployee) {
+      const { error: leadError } = await client.from("cm_customers").insert({ name: customerName, phone, lead_status: "lead", lead_source: "WhatsApp", first_contact_company: "" });
+      if (leadError) return Response.json({ error: leadError.message }, { status: 500 });
+    }
   let conversation = existingConversation;
   if (conversation) {
     const { error } = await client.from("wa_crm_conversations").update({ last_message_at: messageTime, updated_at: new Date().toISOString() }).eq("id", conversation.id);

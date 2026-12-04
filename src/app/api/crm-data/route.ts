@@ -58,12 +58,18 @@ export async function GET(request: Request) {
     return error ? Response.json({ error: error.message }, { status: 500 }) : Response.json({ data: { all: count ?? 0, unread: 0, unreplied: 0 } });
   }
   if (resource === "conversations") {
-      const [{ data: conversations, error }, { data: employees, error: employeeError }] = await Promise.all([
+      const [{ data: conversations, error }, { data: employees, error: employeeError }, { data: customers, error: customerError }] = await Promise.all([
         client.from("wa_crm_conversations").select("id, customer_name, customer_phone, last_message_at, last_read_at, status").neq("status", "archived").order("last_message_at", { ascending: false }),
         client.from("cm_employees").select("nama_lengkap, no_wa, no_tlp, email, role"),
+              client.from("cm_customers").select("name, phone"),
       ]);
-      if (error || employeeError) return Response.json({ error: (error ?? employeeError)?.message }, { status: 500 });
+            if (error || employeeError || customerError) return Response.json({ error: (error ?? employeeError ?? customerError)?.message }, { status: 500 });
       const employeeByPhone = new Map<string, { name: string; email: string; role: string }>();
+            const customerByPhone = new Map<string, string>();
+            for (const customer of customers ?? []) {
+              const normalized = customer.phone?.replace(/\D/g, "");
+              if (normalized && customer.name) customerByPhone.set(normalized, customer.name);
+            }
       for (const employee of employees ?? []) {
         for (const value of [employee.no_wa, employee.no_tlp]) {
           const normalized = value?.replace(/\D/g, "");
@@ -81,13 +87,33 @@ export async function GET(request: Request) {
         if (message.direction === "inbound" && (!conversation?.last_read_at || new Date(message.sent_at) > new Date(conversation.last_read_at))) unread.set(message.conversation_id, (unread.get(message.conversation_id) ?? 0) + 1);
       }
       return Response.json({ data: (conversations ?? []).map((conversation) => {
-        const employee = employeeByPhone.get(conversation.customer_phone.replace(/\D/g, ""));
-        return { ...conversation, customer_name: employee?.name ?? conversation.customer_name, employee_email: employee?.email ?? "", employee_role: employee?.role ?? "", unread: unread.get(conversation.id) ?? 0, latest_message: latest.get(conversation.id) ?? null };
+        const normalizedPhone = conversation.customer_phone.replace(/\D/g, "");
+                const employee = employeeByPhone.get(normalizedPhone);
+                return { ...conversation, customer_name: employee?.name ?? customerByPhone.get(normalizedPhone) ?? conversation.customer_name, employee_email: employee?.email ?? "", employee_role: employee?.role ?? "", unread: unread.get(conversation.id) ?? 0, latest_message: latest.get(conversation.id) ?? null };
       }) });
   }
-  if (resource === "contacts") {
-    const { data, error } = await client.from("cm_customers").select("id, name, phone, city, country, first_contact_company, relationships, created_at").order("created_at", { ascending: false });
-    return error ? Response.json({ error: error.message }, { status: 500 }) : Response.json({ data });
+  if (resource === "leads" || resource === "contacts") {
+    const [{ data, error }, { data: paidOrders, error: orderError }] = await Promise.all([
+      client.from("cm_customers").select("id, name, phone, city, country, first_contact_company, lead_source, lead_status, relationships, created_at").order("created_at", { ascending: false }),
+      client.from("tu_orders").select("customer_phone").eq("status", "paid"),
+    ]);
+    const ordersAvailable = !orderError || !/Could not find the table .*tu_orders.*schema cache/i.test(orderError.message);
+    if (error || (orderError && ordersAvailable)) return Response.json({ error: (error ?? orderError)?.message }, { status: 500 });
+    const paidPhones = new Set((paidOrders ?? []).map((order) => order.customer_phone?.replace(/\D/g, "")).filter(Boolean));
+    const normalizedCustomerPhones = new Set((data ?? []).map((customer) => customer.phone?.replace(/\D/g, "")).filter(Boolean));
+    const customerIdsToPromote = (data ?? []).filter((customer) => customer.lead_status === "lead" && paidPhones.has(customer.phone?.replace(/\D/g, ""))).map((customer) => customer.id);
+    if (customerIdsToPromote.length > 0) await client.from("cm_customers").update({ lead_status: "customer" }).in("id", customerIdsToPromote);
+    if (resource === "leads") {
+      const { data: conversations, error: conversationError } = await client.from("wa_crm_conversations").select("customer_name, customer_phone, created_at").neq("status", "archived").order("created_at", { ascending: false });
+      if (conversationError) return Response.json({ error: conversationError.message }, { status: 500 });
+      const knownPhones = new Set<string>();
+      const { data: employees } = await client.from("cm_employees").select("no_wa, no_tlp");
+      for (const employee of employees ?? []) for (const value of [employee.no_wa, employee.no_tlp]) { const normalized = value?.replace(/\D/g, ""); if (normalized) knownPhones.add(normalized); }
+      const leads = (data ?? []).filter((customer) => customer.lead_status === "lead" && !paidPhones.has(customer.phone?.replace(/\D/g, ""))).map((customer) => ({ ...customer, lead_source: customer.lead_source || "WhatsApp" }));
+      const fallbackLeads = (conversations ?? []).filter((conversation) => { const phone = conversation.customer_phone?.replace(/\D/g, ""); return phone && !normalizedCustomerPhones.has(phone) && !knownPhones.has(phone) && !paidPhones.has(phone); }).map((conversation) => ({ id: `conversation-${conversation.customer_phone}`, name: conversation.customer_name && conversation.customer_name !== conversation.customer_phone ? conversation.customer_name : `Lead WhatsApp ${conversation.customer_phone}`, phone: conversation.customer_phone, lead_source: "WhatsApp", first_contact_company: "", created_at: conversation.created_at }));
+      return Response.json({ data: [...leads, ...fallbackLeads] });
+    }
+    return Response.json({ data: (data ?? []).filter((customer) => customer.lead_status !== "lead" || paidPhones.has(customer.phone?.replace(/\D/g, ""))) });
   }
   return Response.json({ error: "Resource tidak dikenal" }, { status: 400 });
 }
@@ -95,9 +121,13 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   const client = await authorize(request);
   if (!client) return Response.json({ error: "Akses WA CRM tidak diizinkan" }, { status: 403 });
-  const payload = await request.json() as { employeeId?: string; accessEnabled?: boolean; conversationId?: string; markRead?: boolean };
+  const payload = await request.json() as { employeeId?: string; accessEnabled?: boolean; conversationId?: string; markRead?: boolean; leadId?: string; leadSource?: string; firstContactCompany?: string };
   if (payload.conversationId && payload.markRead) {
     const { error } = await client.from("wa_crm_conversations").update({ last_read_at: new Date().toISOString() }).eq("id", payload.conversationId);
+    return error ? Response.json({ error: error.message }, { status: 500 }) : Response.json({ data: true });
+  }
+  if (payload.leadId) {
+    const { error } = await client.from("cm_customers").update({ lead_source: payload.leadSource ?? "", first_contact_company: payload.firstContactCompany ?? "" }).eq("id", payload.leadId);
     return error ? Response.json({ error: error.message }, { status: 500 }) : Response.json({ data: true });
   }
   if (!payload.employeeId || typeof payload.accessEnabled !== "boolean") return Response.json({ error: "Data akses tidak valid" }, { status: 400 });
