@@ -1,0 +1,12 @@
+{
+  "name": "WA CRM | Tunas Bahasa",
+  "short_name": "WA CRM",
+  "description": "Workspace customer conversation Tunas Bahasa",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f9fc",
+  "theme_color": "#17284c",
+  "icons": [
+    { "src": "/icon.png", "sizes": "any", "type": "image/png" }
+  ]
+}

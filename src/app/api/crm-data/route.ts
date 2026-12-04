@@ -26,6 +26,9 @@ export async function GET(request: Request) {
   const client = await authorize(request);
   if (!client) return Response.json({ error: "Akses WA CRM tidak diizinkan" }, { status: 403 });
   const resource = new URL(request.url).searchParams.get("resource");
+  if (resource === "push-config") {
+    return Response.json({ data: { publicKey: process.env.VAPID_PUBLIC_KEY ?? "" } });
+  }
   if (resource === "access") {
     const { data, error } = await client.from("wa_crm_employee_access").select("employee_id, access_enabled");
     return error ? Response.json({ error: error.message }, { status: 500 }) : Response.json({ data });
