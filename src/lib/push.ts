@@ -7,7 +7,10 @@ function configure() {
   const subject = process.env.VAPID_SUBJECT;
   const publicKey = process.env.VAPID_PUBLIC_KEY;
   const privateKey = process.env.VAPID_PRIVATE_KEY;
-  if (!subject || !publicKey || !privateKey) return false;
+  if (!subject || !publicKey || !privateKey) {
+    console.error("[web-push] VAPID environment belum lengkap", { hasSubject: Boolean(subject), hasPublicKey: Boolean(publicKey), hasPrivateKey: Boolean(privateKey) });
+    return false;
+  }
   webpush.setVapidDetails(subject, publicKey, privateKey);
   return true;
 }
@@ -17,8 +20,12 @@ export async function notifyEmployees(client: SupabaseClient, payload: { title: 
   const { data: access } = await client.from("wa_crm_employee_access").select("employee_id").eq("access_enabled", true);
   const employeeIds = (access ?? []).map((row) => row.employee_id).filter(Boolean);
   if (!employeeIds.length) return;
-  const { data: subscriptions } = await client.from("wa_crm_push_subscriptions").select("endpoint, p256dh, auth, employee_id").in("employee_id", employeeIds);
-  if (!subscriptions?.length) return;
+  const { data: subscriptions, error } = await client.from("wa_crm_push_subscriptions").select("endpoint, p256dh, auth, employee_id").in("employee_id", employeeIds);
+  if (error || !subscriptions?.length) {
+    if (error) console.error("[web-push] Gagal mengambil subscription", error.message);
+    return;
+  }
+  console.info("[web-push] Mengirim notifikasi", { count: subscriptions.length, conversationId: payload.conversationId });
   const body = JSON.stringify(payload);
   await Promise.allSettled((subscriptions as PushSubscriptionRow[]).map(async (subscription) => {
     try {

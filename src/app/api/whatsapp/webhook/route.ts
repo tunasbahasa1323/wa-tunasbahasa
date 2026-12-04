@@ -58,6 +58,10 @@ export async function POST(request: Request) {
   const messageType = String(incoming.type ?? incomingRecord.message_type ?? payload.type ?? (mediaUrl ? "image" : "text"));
   const { error } = await client.from("wa_crm_messages").insert({ conversation_id: conversation.id, direction: "inbound", message_type: messageType, body: messageBody, media_url: mediaUrl || null, provider_message_id: providerMessageId, sent_at: messageTime });
   if (error) return Response.json({ error: error.message }, { status: 500 });
-  await notifyEmployees(client, { title: customerName, body: messageBody, url: `/?phone=${encodeURIComponent(phone)}`, conversationId: conversation.id });
+  try {
+    await notifyEmployees(client, { title: customerName, body: messageBody, url: `/?phone=${encodeURIComponent(phone)}`, conversationId: conversation.id });
+  } catch (pushError) {
+    console.error("[whatsapp-webhook] Push notification gagal", pushError);
+  }
   return Response.json({ received: true, saved: true });
 }
