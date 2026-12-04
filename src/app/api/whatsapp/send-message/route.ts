@@ -47,10 +47,12 @@ export async function POST(request: Request) {
     const conversation = existingConversation
       ? existingConversation
       : (await client.from("wa_crm_conversations").insert({ customer_name: phone, customer_phone: phone }).select("id").single()).data;
-    if (conversation) {
-      await client.from("wa_crm_conversations").update({ last_message_at: now, updated_at: now }).eq("id", conversation.id);
-      await client.from("wa_crm_messages").insert({ conversation_id: conversation.id, sender_employee_id: session.id, direction: "outbound", message_type: "text", body: payload.text, provider_message_id: result.message_id ?? null, sent_at: now });
-    }
+    if (!conversation) return Response.json({ error: "Percakapan berhasil dikirim, tetapi gagal dibuat di database" }, { status: 500 });
+    const { error: conversationError } = await client.from("wa_crm_conversations").update({ last_message_at: now, updated_at: now }).eq("id", conversation.id);
+    if (conversationError) return Response.json({ error: `Pesan terkirim, tetapi percakapan gagal diperbarui: ${conversationError.message}` }, { status: 500 });
+    const { data: savedMessage, error: messageError } = await client.from("wa_crm_messages").insert({ conversation_id: conversation.id, sender_employee_id: session.id, direction: "outbound", message_type: "text", body: payload.text, provider_message_id: result.message_id ?? null, sent_at: now }).select("body, direction, sent_at").single();
+    if (messageError || !savedMessage) return Response.json({ error: `Pesan terkirim, tetapi gagal disimpan di database: ${messageError?.message ?? "data pesan kosong"}` }, { status: 500 });
+    return Response.json({ ...result, saved_message: savedMessage });
   }
   return Response.json(result);
 }

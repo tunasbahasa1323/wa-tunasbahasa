@@ -48,6 +48,7 @@ export default function Home() {
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState("");
   const draftRef = useRef<HTMLTextAreaElement>(null);
+  const messagesRequestRef = useRef(0);
   const attachmentRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [attachmentType, setAttachmentType] = useState<"image" | "raw" | "video" | "audio">("image");
@@ -78,7 +79,12 @@ export default function Home() {
       const result = await response.json() as { data?: Array<{ customer_name: string; customer_phone: string; latest_message?: { body?: string; sent_at?: string; direction?: string } }> };
       const loaded = (result.data ?? []).map((item) => ({ name: item.customer_name, phone: item.customer_phone, message: item.latest_message?.body ?? "", time: item.latest_message?.sent_at ? new Date(item.latest_message.sent_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : "", avatar: item.customer_name.split(" ").map((part) => part[0]).join("").slice(0, 2).toUpperCase() }));
       setInboxConversations(loaded);
-      if (loaded[0]) setSelected(loaded[0]);
+      setSelected((current) => {
+        const stillSelected = loaded.find((item) => item.phone === current.phone);
+        if (stillSelected) return stillSelected;
+        if (current.phone) return current;
+        return loaded[0] ?? current;
+      });
     }).catch(() => undefined);
   }, [sessionEmployee, inboxRefreshKey]);
 
@@ -89,11 +95,12 @@ export default function Home() {
   }), [inboxConversations, inboxFilter, query]);
 
   useEffect(() => {
+    const requestId = ++messagesRequestRef.current;
     if (!selected.phone || selected.name === "Belum ada percakapan") { setMessages([]); return; }
     fetch(`/api/crm-data?resource=messages&phone=${encodeURIComponent(selected.phone)}`, { headers: getSessionHeader() }).then(async (response) => {
       if (!response.ok) return;
       const result = await response.json() as { data?: Array<{ body: string; direction: "inbound" | "outbound"; sent_at: string }> };
-      setMessages(result.data ?? []);
+      if (requestId === messagesRequestRef.current) setMessages(result.data ?? []);
     }).catch(() => undefined);
   }, [selected.phone, selected.name, inboxRefreshKey]);
 
@@ -109,11 +116,14 @@ export default function Home() {
     const phone = selected.phone ?? "";
     const response = await fetch("/api/whatsapp/send-message", { method: "POST", headers: { "Content-Type": "application/json", ...getSessionHeader() }, body: JSON.stringify({ phone, type: "text", text }) });
     const responseBody = await response.text();
-    let result: { error?: string } = {};
+    let result: { error?: string; saved_message?: { body: string; direction: "inbound" | "outbound"; sent_at: string } } = {};
     if (responseBody.trim()) {
-      try { result = JSON.parse(responseBody) as { error?: string }; } catch { result = { error: "Respons server tidak valid" }; }
+      try { result = JSON.parse(responseBody) as { error?: string; saved_message?: { body: string; direction: "inbound" | "outbound"; sent_at: string } }; } catch { result = { error: "Respons server tidak valid" }; }
     }
     if (!response.ok) { notify(`Pesan gagal dikirim: ${result.error ?? "Terjadi kesalahan"}`); return; }
+    const savedMessage = result.saved_message ?? { body: text, direction: "outbound" as const, sent_at: new Date().toISOString() };
+    messagesRequestRef.current += 1;
+    setMessages((current) => [...current, savedMessage]);
     setSent((current) => [...current, text]);
     setDraft("");
     notify("Pesan WhatsApp berhasil dikirim");
@@ -172,10 +182,14 @@ export default function Home() {
     const timer = window.setTimeout(async () => {
       setSessionEmployee(session);
       if (session?.id) {
-        const response = await fetch("/api/crm-data?resource=access", { headers: getSessionHeader() });
-                const result = await response.json() as { data?: Array<{ employee_id: string; access_enabled: boolean }> };
-                const accessRow = result.data?.find((item) => item.employee_id === session.id);
-                setAccessAllowed(response.ok && accessRow?.access_enabled === true);
+        try {
+          const response = await fetch("/api/crm-data?resource=access", { headers: getSessionHeader() });
+          const result = await response.json() as { data?: Array<{ employee_id: string; access_enabled: boolean }> };
+          const accessRow = result.data?.find((item) => item.employee_id === session.id);
+          setAccessAllowed(response.ok && accessRow?.access_enabled === true);
+        } catch {
+          setAccessAllowed(false);
+        }
       } else {
         setAccessAllowed(false);
       }
@@ -183,6 +197,11 @@ export default function Home() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
+  useEffect(() => {
+    if (authLoading || sessionEmployee) return;
+    const loginUrl = "https://www.tunasbahasa.my.id/login?next=" + encodeURIComponent(window.location.origin + "/");
+    window.location.replace(loginUrl);
+  }, [authLoading, sessionEmployee]);
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(""), 2200); return () => clearTimeout(timer); }, [toast]);
   useEffect(() => {
     function closeAttachmentMenu(event: MouseEvent) {
