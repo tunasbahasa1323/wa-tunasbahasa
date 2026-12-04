@@ -45,7 +45,7 @@ export async function GET(request: Request) {
     if (!phone) return Response.json({ data: [] });
     const { data: conversation } = await client.from("wa_crm_conversations").select("id").in("customer_phone", [phone, alternatePhone]).maybeSingle();
     if (!conversation) return Response.json({ data: [] });
-    const { data, error } = await client.from("wa_crm_messages").select("body, direction, sent_at, sender_employee_id").eq("conversation_id", conversation.id).is("deleted_at", null).order("sent_at", { ascending: true });
+    const { data, error } = await client.from("wa_crm_messages").select("body, direction, sent_at, message_type, media_url, sender_employee_id, provider_message_id").eq("conversation_id", conversation.id).is("deleted_at", null).order("sent_at", { ascending: true });
     if (error) return Response.json({ error: error.message }, { status: 500 });
     const employeeIds = [...new Set((data ?? []).map((message) => message.sender_employee_id).filter(Boolean))];
     const { data: employees, error: employeeError } = employeeIds.length > 0 ? await client.from("cm_employees").select("id, nama_lengkap").in("id", employeeIds) : { data: [], error: null };
@@ -54,8 +54,13 @@ export async function GET(request: Request) {
     return Response.json({ data: (data ?? []).map((message) => ({ ...message, sender_name: message.sender_employee_id ? employeeNames.get(message.sender_employee_id) ?? null : null })) });
   }
   if (resource === "conversation-counts") {
-    const { count, error } = await client.from("wa_crm_conversations").select("id", { count: "exact", head: true }).neq("status", "archived");
-    return error ? Response.json({ error: error.message }, { status: 500 }) : Response.json({ data: { all: count ?? 0, unread: 0, unreplied: 0 } });
+    const { data: conversations, error } = await client.from("wa_crm_conversations").select("id, last_read_at").neq("status", "archived");
+    if (error) return Response.json({ error: error.message }, { status: 500 });
+    const ids = (conversations ?? []).map((conversation) => conversation.id);
+    const { data: messages, error: messageError } = ids.length > 0 ? await client.from("wa_crm_messages").select("conversation_id, direction, sent_at").in("conversation_id", ids).is("deleted_at", null) : { data: [], error: null };
+    if (messageError) return Response.json({ error: messageError.message }, { status: 500 });
+    const unread = (messages ?? []).filter((message) => { const conversation = conversations?.find((item) => item.id === message.conversation_id); return message.direction === "inbound" && (!conversation?.last_read_at || new Date(message.sent_at) > new Date(conversation.last_read_at)); }).length;
+    return Response.json({ data: { all: conversations?.length ?? 0, unread, unreplied: 0 } });
   }
   if (resource === "conversations") {
       const [{ data: conversations, error }, { data: employees, error: employeeError }, { data: customers, error: customerError }] = await Promise.all([

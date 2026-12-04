@@ -26,8 +26,13 @@ export async function POST(request: Request) {
   const payload = await request.json() as Record<string, unknown>;
   const phone = typeof payload.phone === "string" ? payload.phone.replace(/\D/g, "") : "";
   const type = typeof payload.type === "string" ? payload.type : "text";
-  if (!phone || type !== "text" || typeof payload.text !== "string" || !payload.text.trim()) return Response.json({ error: "Nomor atau pesan teks tidak valid" }, { status: 400 });
-  const providerResponse = await fetch(providerUrl, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ phone, device_key: deviceKey, api_key: apiKey, method: "text", text: payload.text, is_group: false }) });
+  const text = typeof payload.text === "string" ? payload.text.trim() : "";
+  const mediaUrl = typeof payload.media_url === "string" ? payload.media_url : "";
+  const fileName = typeof payload.file_name === "string" ? payload.file_name : "";
+  const supportedTypes = new Set(["text", "image", "document", "video", "audio"]);
+  if (!phone || !supportedTypes.has(type) || (type === "text" ? !text : !mediaUrl)) return Response.json({ error: "Nomor atau isi pesan tidak valid" }, { status: 400 });
+  const providerPayload = { phone, device_key: deviceKey, api_key: apiKey, method: type, type, text, url: mediaUrl, media_url: mediaUrl, caption: text, filename: fileName, is_group: false };
+  const providerResponse = await fetch(providerUrl, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(providerPayload) });
   const providerBody = await providerResponse.text();
   let result: { status?: boolean; message?: string; message_id?: string } = {};
   if (providerBody.trim()) {
@@ -41,7 +46,7 @@ export async function POST(request: Request) {
   }
   if (!providerResponse.ok || result.status === false || !providerBody.trim()) return Response.json({ error: result.message ?? `Omnichat tidak memberikan respons (${providerResponse.status})` }, { status: providerResponse.ok ? 502 : providerResponse.status });
 
-  if (type === "text" && typeof payload.text === "string") {
+  if (supportedTypes.has(type)) {
     const { data: existingConversation } = await client.from("wa_crm_conversations").select("id").eq("customer_phone", phone).maybeSingle();
     const now = new Date().toISOString();
     const conversation = existingConversation
@@ -50,7 +55,7 @@ export async function POST(request: Request) {
     if (!conversation) return Response.json({ error: "Percakapan berhasil dikirim, tetapi gagal dibuat di database" }, { status: 500 });
     const { error: conversationError } = await client.from("wa_crm_conversations").update({ last_message_at: now, updated_at: now }).eq("id", conversation.id);
     if (conversationError) return Response.json({ error: `Pesan terkirim, tetapi percakapan gagal diperbarui: ${conversationError.message}` }, { status: 500 });
-    const { data: savedMessage, error: messageError } = await client.from("wa_crm_messages").insert({ conversation_id: conversation.id, sender_employee_id: session.id, direction: "outbound", message_type: "text", body: payload.text, provider_message_id: result.message_id ?? null, sent_at: now }).select("body, direction, sent_at").single();
+    const { data: savedMessage, error: messageError } = await client.from("wa_crm_messages").insert({ conversation_id: conversation.id, sender_employee_id: session.id, direction: "outbound", message_type: type, body: text || fileName || mediaUrl, media_url: mediaUrl || null, provider_message_id: result.message_id ?? null, sent_at: now }).select("body, direction, sent_at").single();
     if (messageError || !savedMessage) return Response.json({ error: `Pesan terkirim, tetapi gagal disimpan di database: ${messageError?.message ?? "data pesan kosong"}` }, { status: 500 });
     const { data: employee } = await client.from("cm_employees").select("nama_lengkap").eq("id", session.id).maybeSingle();
     return Response.json({ ...result, saved_message: { ...savedMessage, sender_name: employee?.nama_lengkap ?? session.name ?? null } });
