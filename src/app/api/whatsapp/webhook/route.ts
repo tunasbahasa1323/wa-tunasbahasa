@@ -13,7 +13,7 @@ export async function POST(request: Request) {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return Response.json({ error: "Database belum dikonfigurasi" }, { status: 500 });
-  const payload = await request.json() as { device_key?: string; name?: string; event?: string; from?: string; phone?: string; sender?: string; sender_phone?: string; remoteJid?: string; chatId?: string; jid?: string; message_id?: string; type?: string; text?: string; message?: string; body?: string; data?: { from?: string; phone?: string; sender?: string; sender_phone?: string; remoteJid?: string; chatId?: string; jid?: string; message_id?: string; type?: string; text?: string; message?: string; body?: string; media_url?: string; timestamp?: number }; media_url?: string; timestamp?: number };
+  const payload = await request.json() as { device_key?: string; name?: string; event?: string; from?: string; phone?: string; sender?: string; sender_phone?: string; remoteJid?: string; chatId?: string; jid?: string; message_id?: string; type?: string; text?: string; message?: string; body?: string; media_url?: string; timestamp?: number; data?: { from?: string; phone?: string; sender?: string; sender_phone?: string; remoteJid?: string; chatId?: string; jid?: string; message_id?: string; type?: string; text?: string; message?: string; body?: string; media_url?: string; timestamp?: number } };
   const incoming = payload.data ?? payload;
   const incomingRecord = incoming as Record<string, unknown>;
     const nestedContact = incomingRecord.contact as Record<string, unknown> | undefined;
@@ -38,7 +38,7 @@ export async function POST(request: Request) {
   if (!phone) return Response.json({ received: true, ignored: true, reason: "sender missing; webhook did not include a phone number" });
   if (!phone || (!messageBody.trim() && !mediaUrl)) return Response.json({ received: true, ignored: true, reason: !phone ? "sender invalid" : "message missing" });
   const messageTime = new Date((incoming.timestamp ?? payload.timestamp ?? Math.floor(Date.now() / 1000)) * 1000).toISOString();
-  const { data: existingConversation } = await client.from("wa_crm_conversations").select("id").eq("customer_phone", phone).maybeSingle();
+  const { data: existingConversation } = await client.from("wa_crm_conversations").select("id, customer_phone, whatsapp_jid").or(`customer_phone.eq.${phone},whatsapp_jid.eq.${chatJid ?? ""}`).maybeSingle();
     const [{ data: knownCustomer }, { data: knownEmployee }] = await Promise.all([
       client.from("cm_customers").select("id").eq("phone", phone).maybeSingle(),
       client.from("cm_employees").select("id").or(`no_wa.eq.${phone},no_tlp.eq.${phone}`).maybeSingle(),
@@ -49,13 +49,14 @@ export async function POST(request: Request) {
     }
   let conversation = existingConversation;
   if (conversation) {
-    const { error } = await client.from("wa_crm_conversations").update({ last_message_at: messageTime, updated_at: new Date().toISOString() }).eq("id", conversation.id);
+    const { error } = await client.from("wa_crm_conversations").update({ whatsapp_jid: chatJid ?? conversation.whatsapp_jid ?? null, last_message_at: messageTime, updated_at: new Date().toISOString() }).eq("id", conversation.id);
     if (error) return Response.json({ error: error.message }, { status: 500 });
   } else {
-    const { data, error } = await client.from("wa_crm_conversations").insert({ customer_phone: phone, customer_name: customerName, last_message_at: messageTime, updated_at: new Date().toISOString() }).select("id").single();
+    const { data, error } = await client.from("wa_crm_conversations").insert({ customer_phone: phone, customer_name: customerName, whatsapp_jid: chatJid ?? null, last_message_at: messageTime, updated_at: new Date().toISOString() }).select("id, customer_phone, whatsapp_jid").single();
     if (error || !data) return Response.json({ error: error?.message ?? "Percakapan gagal disimpan" }, { status: 500 });
     conversation = data;
   }
+  if (!conversation) return Response.json({ error: "Percakapan gagal disimpan" }, { status: 500 });
   const providerType = String(incoming.type ?? incomingRecord.message_type ?? payload.type ?? "").toLowerCase();
   const messageType = mediaUrl ? (providerType === "media" ? "image" : providerType || "image") : (providerType || "text");
   const { error } = await client.from("wa_crm_messages").insert({ conversation_id: conversation.id, direction: "inbound", message_type: messageType, body: messageBody, media_url: mediaUrl || null, provider_message_id: providerMessageId, sent_at: messageTime });
