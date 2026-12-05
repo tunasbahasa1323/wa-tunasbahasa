@@ -21,13 +21,14 @@ export async function POST(request: Request) {
   const senderValue = incomingRecord.from ?? incomingRecord.phone ?? incomingRecord.sender ?? incomingRecord.sender_phone ?? incomingRecord.remoteJid ?? incomingRecord.chatId ?? incomingRecord.jid;
   const sender = typeof senderValue === "string" ? senderValue : typeof senderValue === "object" && senderValue !== null ? String((senderValue as { phone?: string; number?: string }).phone ?? (senderValue as { number?: string }).number ?? "") : "";
   const normalizedSender = sender.replace(/@s\.whatsapp\.net$/, "").replace(/@g\.us$/, "");
+  const chatJid = typeof incomingRecord.jid === "string" ? incomingRecord.jid : typeof incomingRecord.remoteJid === "string" ? incomingRecord.remoteJid : payload.jid;
   const providerName = incomingRecord.name ?? incomingRecord.push_name ?? incomingRecord.notify_name ?? nestedContact?.name ?? nestedContact?.push_name ?? nestedSender?.name ?? nestedSender?.push_name ?? payload.name;
   const customerName = typeof providerName === "string" && providerName.trim() ? providerName.trim() : normalizedSender;
   const mediaCandidate = incomingRecord.media_url ?? incomingRecord.url ?? incomingRecord.link ?? incomingRecord.download_url ?? incomingRecord.media ?? incomingRecord.image ?? incomingRecord.document ?? incomingRecord.video ?? incomingRecord.audio ?? incomingRecord.file ?? incomingRecord.file_url ?? incomingRecord.attachment ?? (payload as Record<string, unknown>).media_url;
   const mediaUrl = typeof mediaCandidate === "string" ? mediaCandidate : mediaCandidate && typeof mediaCandidate === "object" ? String((mediaCandidate as { url?: string; link?: string; download_url?: string }).url ?? (mediaCandidate as { link?: string }).link ?? (mediaCandidate as { download_url?: string }).download_url ?? "") : "";
   const messageBody = String(incoming.text ?? (incomingRecord.caption as string | undefined) ?? incoming.message ?? incoming.body ?? payload.message ?? (mediaUrl ? "Lampiran WhatsApp" : ""));
   const providerMessageId = incoming.message_id ?? payload.message_id ?? null;
-  console.info("[whatsapp-webhook] received", { keys: Object.keys(payload), hasSender: Boolean(sender), hasMessage: Boolean(messageBody), type: payload.type });
+  console.info("[whatsapp-webhook] received", { event: payload.event, from: normalizedSender || null, jid: chatJid || null, messageId: providerMessageId, hasMessage: Boolean(messageBody), type: incoming.type ?? payload.type });
   const client = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
   let phone = normalizedSender.replace(/\D/g, "");
   if (!phone && customerName) {
@@ -55,7 +56,8 @@ export async function POST(request: Request) {
     if (error || !data) return Response.json({ error: error?.message ?? "Percakapan gagal disimpan" }, { status: 500 });
     conversation = data;
   }
-  const messageType = String(incoming.type ?? incomingRecord.message_type ?? payload.type ?? (mediaUrl ? "image" : "text"));
+  const providerType = String(incoming.type ?? incomingRecord.message_type ?? payload.type ?? "").toLowerCase();
+  const messageType = mediaUrl ? (providerType === "media" ? "image" : providerType || "image") : (providerType || "text");
   const { error } = await client.from("wa_crm_messages").insert({ conversation_id: conversation.id, direction: "inbound", message_type: messageType, body: messageBody, media_url: mediaUrl || null, provider_message_id: providerMessageId, sent_at: messageTime });
   if (error) return Response.json({ error: error.message }, { status: 500 });
   try {
